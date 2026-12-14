@@ -10,7 +10,7 @@ namespace Lotus {
     // No real focus changes or global keyboard events. WM_KEY messages go to two private windows.
     sealed class Receiver : NativeWindow, IDisposable {
         public Game Game;
-        public int One, Space, Repeats, Ups;
+        public int One, Space, Repeats, OneUps, SpaceUps;
         public Receiver() {
             CreateHandle(new CreateParams());
             Game=new Game(Handle,Process.GetCurrentProcess().Id,"LotusMt2","metin2client.bin");
@@ -21,7 +21,10 @@ namespace Lotus {
                 if (m.WParam.ToInt32()==32) Space++;
                 if ((m.LParam.ToInt64()&0x40000000L)!=0) Repeats++;
             }
-            if (m.Msg==0x101 && (m.LParam.ToInt64()&0xc0000000L)==0xc0000000L) Ups++;
+            if (m.Msg==0x101 && (m.LParam.ToInt64()&0xc0000000L)==0xc0000000L) {
+                if (m.WParam.ToInt32()==49) OneUps++;
+                if (m.WParam.ToInt32()==32) SpaceUps++;
+            }
             base.WndProc(ref m);
         }
         public void Dispose() { DestroyHandle(); }
@@ -29,14 +32,18 @@ namespace Lotus {
     sealed class TestDesktop : IDesktop {
         Windows real=new Windows();
         public Game current;
-        public int downs,ups;
+        public int downs,ups,oneDowns,oneUps;
         public bool denied;
         public bool Exists(Game g) { return real.Exists(g); }
         public bool Front(Game g) { return g.Same(current); }
         public void Focus(Game g) { current=g; }
-        public int Post(Game g,bool up,bool repeat) { return denied ? 5 : real.Post(g,up,repeat); }
-        public bool Keyboard(Game g,bool up) {
-            if (up) ups++; else downs++;
+        public int Post(Game g,GameKeys keys,bool up,bool repeat) { return denied ? 5 : real.Post(g,keys,up,repeat); }
+        public bool Keyboard(Game g,GameKeys keys,bool up) {
+            if ((keys & GameKeys.Space)!=0) { if (up) ups++; else downs++; }
+            if ((keys & GameKeys.One)!=0) {
+                if (up) oneUps++; else oneDowns++;
+                return real.Post(g,GameKeys.One,up,false)==0;
+            }
             return true;
         }
     }
@@ -55,10 +62,20 @@ namespace Lotus {
                 var e=new Engine(d);
                 var both=new List<Game>{a.Game,b.Game};
                 e.Start(both,0,5,true,false);
-                e.Tick(0); e.Tick(120); e.Tick(4999);
+                e.Tick(0); e.Tick(21); e.Tick(22); e.Tick(44);
+                Application.DoEvents();
+                Assert(a.One==1 && b.One==1 && a.OneUps==1 && b.OneUps==1 && d.oneUps==1,"1 released at 22 ms; no second press before 45 ms");
+                e.Tick(45);
+                Application.DoEvents();
+                Assert(a.One==2 && b.One==2 && d.oneDowns==2,"1 pressed again after 45 ms in both windows");
+                for (int t=46;t<=450;t++) e.Tick(t);
+                Application.DoEvents();
+                Assert(a.One==11 && b.One==11 && a.OneUps==10 && b.OneUps==10 && d.oneDowns==11 && d.oneUps==10,"Ten full 45 ms cycles");
+                Assert(a.Space==4 && b.Space==4 && a.SpaceUps==0 && b.SpaceUps==0 && b.Repeats==3 && d.ups==0,"Space remains held with 120 ms repeat");
+                e.Tick(4999);
                 Application.DoEvents();
                 Assert(d.current==a.Game && d.downs==1,"First window until 5 s");
-                Assert(a.One==3 && a.Space==3 && b.One==3 && b.Space==3 && b.Repeats==4,"Both hidden windows received 1 + Space, including repeat flags");
+                Assert(a.One==11 && a.OneUps==11,"No burst on a delayed tick");
                 e.Tick(5000);
                 Assert(d.current==b.Game && d.downs==2 && d.ups==1,"Switch at 5 s");
                 e.Tick(10000);
@@ -67,13 +84,42 @@ namespace Lotus {
                 e.Tick(10100);
                 e.Stop("",false);
                 Application.DoEvents();
-                Assert(a.Ups==2 && b.Ups==2 && d.downs==d.ups,"Release on removal and stop");
+                Assert(a.SpaceUps==1 && b.SpaceUps==1 && d.downs==d.ups && d.oneDowns==d.oneUps && a.One==a.OneUps && b.One==b.OneUps,"Release on removal and stop");
                 e.Start(both,11000,5,true,true);
                 e.Tick(11000); e.Tick(14000);
+                Application.DoEvents();
                 Assert(!e.Running && d.ups==d.downs,"3 s test auto-stop");
+                int before=a.One;
+                int physical=d.oneDowns;
+                e.Start(both,14100,5,false,false);
+                e.Tick(14100); e.Tick(14122); e.Tick(14145); e.Stop("",false);
+                Application.DoEvents();
+                Assert(a.One==before+2 && d.oneDowns==physical,"45 ms cycle with extra input disabled");
                 d.denied=true;
                 e.Start(both,15000,5,true,false);
                 Assert(!e.Running && e.Warning,"Access denied");
+            }
+        }
+        static void MeasureInterval() {
+            using (var a=new Receiver())
+            using (var timer=new Timer()) {
+                var e=new Engine(new TestDesktop());
+                var clock=Stopwatch.StartNew();
+                e.Start(new List<Game>{a.Game},0,5,false,false);
+                e.Tick(0);
+                timer.Interval=10;
+                timer.Tick+=delegate { e.Tick(clock.ElapsedMilliseconds); };
+                timer.Start();
+                while (a.One<51 && clock.ElapsedMilliseconds<4000) {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(1);
+                }
+                timer.Stop();
+                clock.Stop();
+                e.Stop("",false);
+                Application.DoEvents();
+                Assert(a.One>1 && a.One==a.OneUps && a.SpaceUps==1,"Timed input and cleanup");
+                Console.WriteLine("{0} intervals, mean {1:F2} ms",a.One-1,clock.Elapsed.TotalMilliseconds/(a.One-1));
             }
         }
         static void UpdateTest(bool online) {
@@ -109,6 +155,7 @@ namespace Lotus {
         [STAThread] static int Main(string[] args) {
             try {
                 EngineTest();
+                MeasureInterval();
                 UpdateTest(args.Length==1 && args[0]=="online");
                 return 0;
             } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }

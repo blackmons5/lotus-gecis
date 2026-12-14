@@ -1,6 +1,6 @@
 # Lotus Geçiş
 
-Windows’ta açık LotusMt2 ve Metin2 pencerelerini listeler. Seçilen pencerelere **1** ve **Space** tuşlarının basılı tutulduğunu bildiren Windows iletileri gönderir. Varsayılan geçiş aralığı 5 saniyedir.
+Windows’ta açık LotusMt2 ve Metin2 pencerelerini listeler. Seçilen pencerelerde **Space** basılı kalır. **1** tuşunun iki basışı arasındaki hedef süre **45 ms**’dir (22 ms basılı, 23 ms bırakılmış). Windows zamanlaması ve oyunun giriş işleme hızı gerçek aralığı etkileyebilir. Varsayılan pencere geçiş aralığı 5 saniyedir.
 
 **[Son sürümü indir (LotusGecis.exe)](https://github.com/blackmons5/lotus-gecis/releases/latest/download/LotusGecis.exe)** · [Sürümler](https://github.com/blackmons5/lotus-gecis/releases)
 

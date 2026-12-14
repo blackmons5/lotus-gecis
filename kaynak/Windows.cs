@@ -19,12 +19,14 @@ namespace Lotus {
         }
     }
 
+    [Flags] internal enum GameKeys { One=1, Space=2, Both=One|Space }
+
     internal interface IDesktop {
         bool Exists(Game g);
         bool Front(Game g);
         void Focus(Game g);
-        int Post(Game g, bool release, bool repeat);
-        bool Keyboard(Game g, bool release);
+        int Post(Game g, GameKeys keys, bool release, bool repeat);
+        bool Keyboard(Game g, GameKeys keys, bool release);
     }
 
     internal sealed class Windows : IDesktop {
@@ -115,10 +117,10 @@ namespace Lotus {
             int error=Marshal.GetLastWin32Error();
             return error!=0 ? error : -1;
         }
-        public int Post(Game g, bool release, bool repeat) {
+        public int Post(Game g, GameKeys keys, bool release, bool repeat) {
             if (!Exists(g)) return 0;
-            int one = SendKey(g,0x31,0x02,release,repeat);
-            int space = SendKey(g,0x20,0x39,release,repeat);
+            int one = (keys & GameKeys.One)!=0 ? SendKey(g,0x31,0x02,release,repeat) : 0;
+            int space = (keys & GameKeys.Space)!=0 ? SendKey(g,0x20,0x39,release,repeat) : 0;
             return one!=0 ? one : space;
         }
         static Input ScanKey(ushort scan,bool up) {
@@ -128,7 +130,12 @@ namespace Lotus {
             input.fields.key.flags=up ? 10u : 8u;
             return input;
         }
-        public bool Keyboard(Game g,bool release) {
+        public bool Keyboard(Game g,GameKeys selected,bool release) {
+            if (selected!=GameKeys.Both) {
+                ushort scan=selected==GameKeys.One ? (ushort)0x02 : (ushort)0x39;
+                if (!release && !Front(g)) return false;
+                return SendInput(1,new Input[]{ScanKey(scan,release)},InputSize)==1;
+            }
             var keys=new Input[] { ScanKey(0x02,release), ScanKey(0x39,release) };
             if (!release && !Front(g)) return false;
             uint sent=SendInput(2,keys,InputSize);

@@ -7,7 +7,11 @@ namespace Lotus {
         readonly IDesktop desktop;
         readonly List<Game> held = new List<Game>();
         Game target, keyboard;
-        long due, repeatAt, retryAt, testEnd;
+        const int OnePeriod=45, OneHold=22, SpaceRepeat=120;
+        long due, nextOne, nextSpace, retryAt, testEnd;
+        bool oneDown, keyboardOne;
+        readonly HashSet<Game> postedOne=new HashSet<Game>();
+        GameKeys Pending(Game g) { return postedOne.Contains(g) ? GameKeys.Both : GameKeys.Space; }
         int interval, retries;
         bool useKeyboard, focusFailed, inputFailed, releaseFailed;
         public bool Running { get; private set; }
@@ -25,7 +29,9 @@ namespace Lotus {
             interval=seconds*1000;
             testEnd=test ? now+3000 : 0;
             Running=true;
-            repeatAt=now+120;
+            oneDown=keyboardOne=false;
+            nextOne=now;
+            nextSpace=now+SpaceRepeat;
             Update(games,now);
         }
         public void Update(List<Game> games,long now) {
@@ -34,22 +40,23 @@ namespace Lotus {
                 if (games.Any(g=>g.Same(old)) && desktop.Exists(old)) continue;
                 if (old.Same(keyboard)) ReleaseKeyboard();
                 if (old.Same(target)) target=null;
-                if (desktop.Post(old,true,false)!=0 && desktop.Exists(old)) {
+                if (desktop.Post(old,Pending(old),true,false)!=0 && desktop.Exists(old)) {
                     Stop("Tuş bırakma iletisi reddedildi.",true); return;
                 }
+                postedOne.Remove(old);
                 held.Remove(old);
             }
             foreach (Game game in games) {
                 if (held.Any(g=>g.Same(game)) || !desktop.Exists(game)) continue;
                 held.Add(game);
-                if (!Down(game,false)) return;
+                if (!Post(game,GameKeys.Space)) return;
             }
             if (held.Count==0) { Stop("Seçili oyun penceresi yok.",true); return; }
             if (target==null) Switch(held[0],now);
         }
 
-        bool Down(Game game,bool repeat) {
-            int code=desktop.Post(game,false,repeat);
+        bool Post(Game game,GameKeys keys,bool release=false,bool repeat=false) {
+            int code=desktop.Post(game,keys,release,repeat);
             if (code==0 || !desktop.Exists(game)) return true;
             Stop(code==5 ? "Erişim reddedildi. Oyun yönetici ise bu aracı da yönetici açın." :
                 "Tuş iletisi gönderilemedi. Windows hata kodu " + code,true);
@@ -57,10 +64,12 @@ namespace Lotus {
         }
         void ReleaseKeyboard() {
             if (keyboard==null) return;
-            if (!desktop.Keyboard(keyboard,true) && !desktop.Keyboard(keyboard,true)) {
+            GameKeys keys=keyboardOne ? GameKeys.Both : GameKeys.Space;
+            if (!desktop.Keyboard(keyboard,keys,true) && !desktop.Keyboard(keyboard,keys,true)) {
                 releaseFailed=inputFailed=true;
                 return;
             }
+            keyboardOne=false;
             keyboard=null;
         }
         void Switch(Game game,long now) {
@@ -72,7 +81,7 @@ namespace Lotus {
             retries=2;
             focusFailed=false;
             desktop.Focus(game);
-            if (last!=null && !last.Same(game) && !Down(last,false)) return;
+            if (last!=null && !last.Same(game)) Post(last,GameKeys.Space);
         }
         public void Tick(long now) {
             if (!Running) return;
@@ -92,7 +101,7 @@ namespace Lotus {
             if (keyboard!=null && !desktop.Front(keyboard)) {
                 Game last=keyboard;
                 ReleaseKeyboard();
-                if (desktop.Exists(last) && !Down(last,false)) return;
+                if (desktop.Exists(last) && !Post(last,GameKeys.Space)) return;
             }
             if (held.Count>1 && now>=due) {
                 Switch(held[(held.IndexOf(target)+1)%held.Count],now);
@@ -107,13 +116,37 @@ namespace Lotus {
                 if (retries==0) focusFailed=!desktop.Front(target);
             }
             if (useKeyboard && !inputFailed && keyboard==null && front) {
-                if (desktop.Keyboard(target,false)) keyboard=target;
+                if (desktop.Keyboard(target,GameKeys.Space,false)) keyboard=target;
                 else if (desktop.Front(target)) inputFailed=true;
             }
-            if (now>=repeatAt) {
-                repeatAt=now+120;
+            // Skip missed edges after a delayed timer tick instead of sending a burst.
+            if (now>=nextOne) {
+                bool up=oneDown;
+                int delay=up ? OnePeriod-OneHold : OneHold;
+                nextOne+=delay;
+                if (nextOne<=now) nextOne=now+delay;
+                // SendInput also generates a window message. Avoid a second press on the foreground client.
+                Game handled=null;
+                if (keyboard!=null && (up ? keyboardOne : !inputFailed)) {
+                    if (desktop.Keyboard(keyboard,GameKeys.One,up)) {
+                        keyboardOne=!up;
+                        handled=keyboard;
+                    } else if (up) {
+                        Stop("1 tuşu bırakılamadı. 1 ve Space tuşlarına basıp bırakın.",true);
+                        return;
+                    } else if (desktop.Front(keyboard)) inputFailed=true;
+                }
                 foreach (Game g in held) {
-                    if (!Down(g,true)) return;
+                    if (g.Same(handled) || (up && !postedOne.Contains(g))) continue;
+                    if (!Post(g,GameKeys.One,up)) return;
+                    if (up) postedOne.Remove(g); else postedOne.Add(g);
+                }
+                oneDown=!up;
+            }
+            if (now>=nextSpace) {
+                nextSpace=now+SpaceRepeat;
+                foreach (Game g in held) {
+                    if (!Post(g,GameKeys.Space,false,true)) return;
                 }
             }
             Warning=focusFailed || inputFailed;
@@ -129,8 +162,9 @@ namespace Lotus {
             bool failed=false;
             ReleaseKeyboard();
             foreach (Game game in held) {
-                if (desktop.Post(game,true,false)!=0 && desktop.Exists(game)) failed=true;
+                if (desktop.Post(game,Pending(game),true,false)!=0 && desktop.Exists(game)) failed=true;
             }
+            postedOne.Clear();
             held.Clear();
             target=null;
             if (!wasRunning) return;

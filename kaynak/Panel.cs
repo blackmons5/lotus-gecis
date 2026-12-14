@@ -103,7 +103,7 @@ namespace Lotus {
             update.Click+=delegate { CheckUpdates(true); };
             test.Click+=delegate { Run(true); };
             toggle.Click+=delegate { Run(false); };
-            timer.Interval=35;
+            timer.Interval=10;
             timer.Tick+=delegate {
                 long now=time.ElapsedMilliseconds;
                 if (now>=nextScan) RefreshGames(now);
