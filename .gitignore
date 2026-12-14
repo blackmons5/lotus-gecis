@@ -1,0 +1,9 @@
+/dist/
+*.exe
+*.ico
+*.bak
+*.tmp
+*.pdb
+*.user
+*.log
+.vs/
