@@ -24,6 +24,7 @@ namespace Lotus {
     internal interface IDesktop {
         bool Exists(Game g);
         bool Front(Game g);
+        bool SpaceDown();
         void Focus(Game g);
         int Post(Game g, GameKeys keys, bool release, bool repeat);
         bool Keyboard(Game g, GameKeys keys, bool release);
@@ -39,6 +40,7 @@ namespace Lotus {
         [DllImport(User, CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
         [DllImport(User, CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int count);
         [DllImport(User)] static extern IntPtr GetForegroundWindow();
+        [DllImport(User)] static extern short GetAsyncKeyState(int key);
         [DllImport(User)] static extern bool IsIconic(IntPtr hwnd);
         [DllImport(User)] static extern bool ShowWindowAsync(IntPtr hwnd, int cmd);
         [DllImport(User)] static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -105,6 +107,7 @@ namespace Lotus {
         public bool Front(Game g) {
             return GetForegroundWindow()==g.Handle && Exists(g) && !IsIconic(g.Handle);
         }
+        public bool SpaceDown() { return (GetAsyncKeyState(0x20) & 0x8000)!=0; }
         public void Focus(Game g) {
             if (!Exists(g)) return;
             if (IsIconic(g.Handle)) ShowWindowAsync(g.Handle,9);

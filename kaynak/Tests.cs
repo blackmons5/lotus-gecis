@@ -33,14 +33,16 @@ namespace Lotus {
         Windows real=new Windows();
         public Game current;
         public int downs,ups,oneDowns,oneUps;
-        public bool denied;
+        public bool denied,spaceDown,oneWithoutSpace;
         public bool Exists(Game g) { return real.Exists(g); }
         public bool Front(Game g) { return g.Same(current); }
+        public bool SpaceDown() { return spaceDown; }
         public void Focus(Game g) { current=g; }
         public int Post(Game g,GameKeys keys,bool up,bool repeat) { return denied ? 5 : real.Post(g,keys,up,repeat); }
         public bool Keyboard(Game g,GameKeys keys,bool up) {
-            if ((keys & GameKeys.Space)!=0) { if (up) ups++; else downs++; }
+            if ((keys & GameKeys.Space)!=0) { spaceDown=!up; if (up) ups++; else downs++; }
             if ((keys & GameKeys.One)!=0) {
+                if (!up && !spaceDown) oneWithoutSpace=true;
                 if (up) oneUps++; else oneDowns++;
                 return real.Post(g,GameKeys.One,up,false)==0;
             }
@@ -77,9 +79,11 @@ namespace Lotus {
                 Assert(d.current==a.Game && d.downs==1,"First window until 5 s");
                 Assert(a.One==11 && a.OneUps==11,"No burst on a delayed tick");
                 e.Tick(5000);
-                Assert(d.current==b.Game && d.downs==2 && d.ups==1,"Switch at 5 s");
+                Assert(d.current==b.Game && d.downs==1 && d.ups==0 && d.spaceDown,"Switch at 5 s without releasing Space");
+                e.Tick(5022);
+                Assert(d.spaceDown && d.oneDowns==d.oneUps+1,"Space and 1 down before next switch");
                 e.Tick(10000);
-                Assert(d.current==a.Game,"Wrap around at 10 s");
+                Assert(d.current==a.Game && d.ups==0 && d.spaceDown && !d.oneWithoutSpace,"Wrap around at 10 s releases only 1");
                 e.Update(new List<Game>{b.Game},10100);
                 e.Tick(10100);
                 e.Stop("",false);
@@ -98,6 +102,30 @@ namespace Lotus {
                 d.denied=true;
                 e.Start(both,15000,5,true,false);
                 Assert(!e.Running && e.Warning,"Access denied");
+            }
+        }
+        static void HoldTest() {
+            using (var a=new Receiver())
+            using (var b=new Receiver()) {
+                var d=new TestDesktop();
+                var e=new Engine(d);
+                e.Start(new List<Game>{a.Game,b.Game},0,5,true,false);
+                e.Tick(0); e.Tick(22);
+                d.spaceDown=false;
+                e.Tick(45);
+                Assert(d.spaceDown && d.downs==2 && d.ups==0 && !d.oneWithoutSpace,"Restore lost Space before pressing 1");
+                d.current=b.Game;
+                e.Tick(50); e.Tick(67); e.Tick(90);
+                Assert(d.spaceDown && d.ups==0 && !d.oneWithoutSpace,"Keep Space across manual switch between games");
+                d.current=null;
+                e.Tick(95);
+                Assert(!d.spaceDown && d.ups==1 && d.oneDowns==d.oneUps,"Release both keys outside selected games");
+                d.current=a.Game;
+                e.Tick(112); e.Tick(135);
+                Assert(d.spaceDown && !d.oneWithoutSpace,"Reacquire Space before 1 on focus return");
+                e.Stop("",false);
+                Application.DoEvents();
+                Assert(!d.spaceDown && d.ups==2 && d.oneDowns==d.oneUps && a.SpaceUps==1 && b.SpaceUps==1,"Stop during simultaneous hold");
             }
         }
         static void MeasureInterval() {
@@ -155,6 +183,7 @@ namespace Lotus {
         [STAThread] static int Main(string[] args) {
             try {
                 EngineTest();
+                HoldTest();
                 MeasureInterval();
                 UpdateTest(args.Length==1 && args[0]=="online");
                 return 0;

@@ -72,16 +72,38 @@ namespace Lotus {
             keyboardOne=false;
             keyboard=null;
         }
+        bool ReleaseOne() {
+            if (!keyboardOne) return true;
+            if (!desktop.Keyboard(keyboard,GameKeys.One,true)) {
+                Stop("1 tuşu bırakılamadı. 1 ve Space tuşlarına basıp bırakın.",true);
+                return false;
+            }
+            keyboardOne=false;
+            return true;
+        }
+        void TrackFocus() {
+            if (keyboard==null || desktop.Front(keyboard)) return;
+            Game previous=keyboard;
+            Game selected=held.FirstOrDefault(g=>desktop.Front(g));
+            if (selected!=null) {
+                // The keyboard state is shared. Carry the held Space across selected games.
+                if (!ReleaseOne()) return;
+                keyboard=selected;
+            } else {
+                ReleaseKeyboard();
+                if (releaseFailed) { Stop("Tuşlar bırakılamadı.",true); return; }
+                if (desktop.Exists(previous)) Post(previous,GameKeys.Space);
+            }
+        }
         void Switch(Game game,long now) {
-            Game last=keyboard;
-            ReleaseKeyboard();
+            if (!ReleaseOne()) return;
             target=game;
             due=now+interval;
             retryAt=now+220;
             retries=2;
             focusFailed=false;
             desktop.Focus(game);
-            if (last!=null && !last.Same(game)) Post(last,GameKeys.Space);
+            TrackFocus();
         }
         public void Tick(long now) {
             if (!Running) return;
@@ -98,11 +120,8 @@ namespace Lotus {
                 Update(held.Where(g=>desktop.Exists(g)).ToList(),now);
                 if (!Running) return;
             }
-            if (keyboard!=null && !desktop.Front(keyboard)) {
-                Game last=keyboard;
-                ReleaseKeyboard();
-                if (desktop.Exists(last) && !Post(last,GameKeys.Space)) return;
-            }
+            TrackFocus();
+            if (!Running) return;
             if (held.Count>1 && now>=due) {
                 Switch(held[(held.IndexOf(target)+1)%held.Count],now);
                 if (!Running) return;
@@ -110,14 +129,24 @@ namespace Lotus {
             bool front=desktop.Front(target);
             if (front) { retries=0; focusFailed=false; }
             else if (retries>0 && now>=retryAt) {
+                if (!ReleaseOne()) return;
                 desktop.Focus(target);
+                TrackFocus();
+                if (!Running) return;
+                front=desktop.Front(target);
                 retryAt=now+300;
                 retries--;
                 if (retries==0) focusFailed=!desktop.Front(target);
             }
-            if (useKeyboard && !inputFailed && keyboard==null && front) {
-                if (desktop.Keyboard(target,GameKeys.Space,false)) keyboard=target;
-                else if (desktop.Front(target)) inputFailed=true;
+            if (useKeyboard && !inputFailed) {
+                if (keyboard==null && front) {
+                    if (desktop.Keyboard(target,GameKeys.Space,false)) keyboard=target;
+                    else if (desktop.Front(target)) inputFailed=true;
+                } else if (keyboard!=null && !oneDown && now>=nextOne && !desktop.SpaceDown()) {
+                    // Restore a lost hold before the next 1 press, without sending a Space release.
+                    if (!desktop.Keyboard(keyboard,GameKeys.Space,false) && desktop.Front(keyboard))
+                        inputFailed=true;
+                }
             }
             // Skip missed edges after a delayed timer tick instead of sending a burst.
             if (now>=nextOne) {

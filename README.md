@@ -11,7 +11,9 @@ Windows’ta açık LotusMt2 ve Metin2 pencerelerini listeler. Seçilen pencerel
 3. Oyun içi sohbeti kapatın. Önce **3 sn dene** ile kontrol edin. Devamlı kullanım için **F8** veya **Başlat** düğmesine basın. Durdurmak için tekrar **F8** kullanın.
 4. Windows erişimi reddederse oyunla uygulamanın yetkilerini kontrol edin. Mümkünse ikisini de normal kullanıcı olarak açın. Oyun yönetici olarak çalışıyorsa normal bir uygulamanın iletileri engellenebilir.
 
-Etkin oyun için ek klavye girdisi seçeneği varsayılan olarak açıktır. Diğer pencerelere yalnızca Windows tuş iletileri gönderilir. Bazı oyunlar arka planda bu iletileri işlemez. Testin başarılı görünmesi oyunun tuşlara tepki verdiğini garanti etmez. Sunucu kurallarını kontrol edin. Bu araç oyun korumalarını değiştirmez.
+Etkin oyun için ek klavye girdisi seçeneği varsayılan olarak açıktır. Bu seçenek açıkken program 1’e basmadan önce Space’in basılı olduğunu kontrol eder. Seçili oyunlar arasında geçiş yaparken Space’i bırakmaz. Oyun dışına çıkıldığında ek klavye girdisi bırakılır. Arka plandaki oyunlara pencere iletileri sürer. Her şeyi durdurmak için F8’e basın.
+
+Bazı oyunlar arka planda bu iletileri işlemez. Testin başarılı görünmesi oyunun tuşlara tepki verdiğini garanti etmez. Sunucu kurallarını kontrol edin. Bu araç oyun korumalarını değiştirmez.
 
 ## Güncelleme
 
